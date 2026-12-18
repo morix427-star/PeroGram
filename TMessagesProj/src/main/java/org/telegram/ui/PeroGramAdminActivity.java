@@ -1,0 +1,297 @@
+package org.telegram.ui;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.graphics.Typeface;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.telegram.messenger.BuildConfig;
+
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class PeroGramAdminActivity extends Activity {
+    private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
+    private static final OkHttpClient HTTP = new OkHttpClient();
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+
+    private String adminToken;
+    private LinearLayout root;
+    private LinearLayout content;
+    private TextView status;
+    private EditText codeInput;
+    private EditText passwordInput;
+    private EditText userIdInput;
+    private EditText starsInput;
+    private EditText gramInput;
+
+    private String apiUrl(String path) {
+        String base = BuildConfig.NIMARKO_API_BASE_URL == null ? "" : BuildConfig.NIMARKO_API_BASE_URL.trim();
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        return base + path;
+    }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        showLogin();
+    }
+
+    private void buildPage(String title) {
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(12), dp(18), dp(18));
+        root.setBackgroundColor(0xFFF4F5F7);
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(24);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setTextColor(0xFF17191C);
+        root.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+
+        status = new TextView(this);
+        status.setTextColor(0xFF555B65);
+        status.setTextSize(14);
+        status.setPadding(0, dp(8), 0, dp(8));
+        root.addView(status, new LinearLayout.LayoutParams(-1, -2));
+
+        ScrollView scroll = new ScrollView(this);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+    }
+
+    private void showLogin() {
+        buildPage("PeroGram — вход администратора");
+        addText("Вход подтверждается через официальный Telegram. Код не отправляется ботом или по SMS.");
+        codeInput = addInput("Код из Telegram", InputType.TYPE_CLASS_NUMBER);
+        addButton("Запросить код", () -> runRequest("/admin/auth/request-code", new JSONObject(), result -> {
+            status.setText("Запрос отправлен. Проверьте Telegram на устройстве с вашим аккаунтом.");
+        }));
+        addButton("Подтвердить код", () -> {
+            JSONObject body = new JSONObject();
+            try { body.put("code", codeInput.getText().toString().trim()); } catch (Exception ignored) {}
+            runRequest("/admin/auth/verify-code", body, this::handleLoginResult);
+        });
+        passwordInput = addInput("Пароль двухэтапной проверки (если запрошен)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        addButton("Подтвердить пароль 2FA", () -> {
+            JSONObject body = new JSONObject();
+            try { body.put("password", passwordInput.getText().toString()); } catch (Exception ignored) {}
+            runRequest("/admin/auth/verify-password", body, this::handleLoginResult);
+        });
+    }
+
+    private void handleLoginResult(JSONObject result) {
+        if (result.optBoolean("password_required")) {
+            status.setText("Telegram запросил пароль двухэтапной проверки.");
+            return;
+        }
+        String token = result.optString("access_token", "");
+        if (token.isEmpty()) {
+            status.setText("Сервер не вернул токен администратора.");
+            return;
+        }
+        adminToken = token;
+        showDashboard();
+    }
+
+    private void showDashboard() {
+        buildPage("Панель администратора PeroGram");
+        addText("Управление только внутренними аккаунтами PeroGram, их Premium, звёздами и Gram.");
+        userIdInput = addInput("ID пользователя PeroGram", InputType.TYPE_CLASS_NUMBER);
+        starsInput = addInput("Количество звёзд для начисления", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        gramInput = addInput("Количество Gram для начисления", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+
+        addSection("Premium PeroGram");
+        addButton("Выдать Premium всем", () -> bulkAction("premium", true));
+        addButton("Выдать Premium выбранному", () -> updateOne("premium", true));
+        addButton("Снять Premium у выбранного", () -> updateOne("premium", false));
+
+        addSection("Звёзды PeroGram");
+        addButton("Начислить звёзды выбранному", () -> updateOne("stars_delta", parseAmount(starsInput)));
+        addButton("Начислить звёзды всем", () -> bulkAction("stars_delta", parseAmount(starsInput)));
+
+        addSection("Gram PeroGram");
+        addButton("Начислить Gram выбранному", () -> updateOne("gram_delta", parseAmount(gramInput)));
+        addButton("Начислить Gram всем", () -> bulkAction("gram_delta", parseAmount(gramInput)));
+
+        addSection("Пользователи PeroGram");
+        addButton("Обновить список", this::loadUsers);
+        loadUsers();
+    }
+
+    private void loadUsers() {
+        status.setText("Загружаю пользователей PeroGram…");
+        IO.execute(() -> {
+            try {
+                JSONObject result = request("GET", "/admin/users?limit=500", null, true);
+                JSONArray users = result.optJSONArray("users");
+                runOnUiThread(() -> {
+                    content.removeViews(Math.max(0, content.getChildCount() - (users == null ? 0 : users.length())), users == null ? 0 : users.length());
+                    if (users == null) {
+                        status.setText("Сервер не вернул список пользователей.");
+                        return;
+                    }
+                    status.setText("Пользователей PeroGram: " + users.length());
+                    for (int i = 0; i < users.length(); i++) {
+                        JSONObject u = users.optJSONObject(i);
+                        if (u == null) continue;
+                        final String id = String.valueOf(u.optInt("id"));
+                        String line = "#" + id + "  @" + u.optString("username")
+                                + "\nPremium: " + (u.optBoolean("premium") ? "да" : "нет")
+                                + "   •   ⭐ " + u.optInt("stars_balance")
+                                + "   •   Gram " + u.optInt("gram_balance");
+                        TextView row = new TextView(this);
+                        row.setText(line);
+                        row.setTextSize(14);
+                        row.setTextColor(0xFF20242A);
+                        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+                        row.setBackgroundColor(0xFFFFFFFF);
+                        row.setOnClickListener(v -> userIdInput.setText(id));
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                        lp.bottomMargin = dp(6);
+                        content.addView(row, lp);
+                    }
+                });
+            } catch (Exception e) {
+                showError(e);
+            }
+        });
+    }
+
+    private void updateOne(String key, Object value) {
+        String id = userIdInput.getText().toString().trim();
+        if (id.isEmpty()) { status.setText("Сначала выберите пользователя из списка."); return; }
+        if (value instanceof Integer && (Integer) value <= 0) { status.setText("Введите положительное количество."); return; }
+        JSONObject body = new JSONObject();
+        try { body.put(key, value); } catch (Exception ignored) {}
+        runRequest("/admin/users/" + id, body, result -> {
+            status.setText("Изменения сохранены для пользователя #" + id + ".");
+            loadUsers();
+        }, "PATCH");
+    }
+
+    private void bulkAction(String key, Object value) {
+        if (value instanceof Integer && (Integer) value <= 0) { status.setText("Введите положительное количество."); return; }
+        JSONObject body = new JSONObject();
+        try { body.put(key, value); } catch (Exception ignored) {}
+        runRequest("/admin/users/bulk", body, result -> {
+            status.setText("Готово. Обновлено пользователей: " + result.optInt("updated") + ".");
+            loadUsers();
+        });
+    }
+
+    private int parseAmount(EditText field) {
+        try { return Integer.parseInt(field.getText().toString().trim()); }
+        catch (Exception e) { return 0; }
+    }
+
+    private void runRequest(String path, JSONObject body, Success success) {
+        runRequest(path, body, success, "POST");
+    }
+
+    private void runRequest(String path, JSONObject body, Success success, String method) {
+        status.setText("Выполняю запрос…");
+        IO.execute(() -> {
+            try {
+                JSONObject result = request(method, path, body, adminToken != null);
+                runOnUiThread(() -> success.done(result));
+            } catch (Exception e) {
+                showError(e);
+            }
+        });
+    }
+
+    private JSONObject request(String method, String path, JSONObject body, boolean authenticated) throws Exception {
+        Request.Builder builder = new Request.Builder().url(apiUrl(path));
+        if (authenticated && adminToken != null) builder.header("Authorization", "Bearer " + adminToken);
+        if ("GET".equals(method)) builder.get();
+        else {
+            RequestBody requestBody = RequestBody.create(body == null ? "{}" : body.toString(), JSON);
+            if ("PATCH".equals(method)) builder.patch(requestBody); else builder.post(requestBody);
+        }
+        try (Response response = HTTP.newCall(builder.build()).execute()) {
+            String text = response.body() == null ? "{}" : response.body().string();
+            JSONObject json = new JSONObject(text);
+            if (!response.isSuccessful()) throw new IOException(json.optString("detail", "HTTP " + response.code()));
+            return json;
+        }
+    }
+
+    private void showError(Exception e) {
+        runOnUiThread(() -> {
+            String message = e.getMessage() == null ? "Ошибка запроса" : e.getMessage();
+            status.setText(message);
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private void addText(String value) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(14);
+        view.setTextColor(0xFF555B65);
+        view.setPadding(0, dp(8), 0, dp(10));
+        content.addView(view, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addSection(String value) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(17);
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setTextColor(0xFF20242A);
+        view.setPadding(0, dp(14), 0, dp(8));
+        content.addView(view, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private EditText addInput(String hint, int inputType) {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setHint(hint);
+        field.setInputType(inputType);
+        field.setTextSize(15);
+        field.setPadding(dp(12), 0, dp(12), 0);
+        field.setBackgroundColor(0xFFFFFFFF);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+        lp.bottomMargin = dp(8);
+        content.addView(field, lp);
+        return field;
+    }
+
+    private void addButton(String label, Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(6);
+        content.addView(button, lp);
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private interface Success { void done(JSONObject result); }
+}
