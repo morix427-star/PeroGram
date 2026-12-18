@@ -112,6 +112,7 @@ def make_admin_token(telegram_user_id: int) -> str:
 
 def require_admin(authorization: str = Header(default=""), x_admin_key: str = Header(default="")):
     expected = os.getenv("ADMIN_API_KEY", "")
+    allowed_admin_id = os.getenv("TELEGRAM_ADMIN_ID", "").strip()
     # Legacy key remains for the existing web admin; never embed it in an APK.
     if len(expected) >= 32 and hmac.compare_digest(x_admin_key, expected):
         return True
@@ -125,6 +126,8 @@ def require_admin(authorization: str = Header(default=""), x_admin_key: str = He
     try:
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         if int(data.get("exp", 0)) < int(time.time()) or not int(data.get("uid", 0)):
+            raise ValueError()
+        if not allowed_admin_id.isdigit() or int(data["uid"]) != int(allowed_admin_id):
             raise ValueError()
     except Exception:
         raise HTTPException(status_code=401, detail="Admin token expired or invalid")
@@ -193,13 +196,14 @@ def telegram_credentials():
     api_id = os.getenv("TELEGRAM_API_ID", "")
     api_hash = os.getenv("TELEGRAM_API_HASH", "")
     phone = os.getenv("TELEGRAM_ADMIN_PHONE", "")
-    if not api_id.isdigit() or not api_hash or not phone:
-        raise HTTPException(status_code=503, detail="Telegram API credentials or admin phone are not configured in Render")
-    return int(api_id), api_hash, phone
+    admin_id = os.getenv("TELEGRAM_ADMIN_ID", "").strip()
+    if not api_id.isdigit() or not api_hash or not phone or not admin_id.isdigit():
+        raise HTTPException(status_code=503, detail="Telegram API credentials, admin phone, or TELEGRAM_ADMIN_ID are not configured in Render")
+    return int(api_id), api_hash, phone, int(admin_id)
 
 @app.post("/admin/auth/request-code")
 async def admin_request_code(db: Session = Depends(get_db)):
-    api_id, api_hash, phone = telegram_credentials()
+    api_id, api_hash, phone, admin_id = telegram_credentials()
     client = TelegramClient(StringSession(), api_id, api_hash)
     try:
         await client.connect()
@@ -218,7 +222,7 @@ async def admin_request_code(db: Session = Depends(get_db)):
         await client.disconnect()
 
 async def finish_admin_telegram_login(code: str, password: Optional[str], db: Session):
-    api_id, api_hash, phone = telegram_credentials()
+    api_id, api_hash, phone, admin_id = telegram_credentials()
     row = get_admin_auth(db)
     if row.phone != phone or not row.phone_code_hash:
         raise HTTPException(status_code=400, detail="Login code request is missing or expired; request a new code")
@@ -235,8 +239,8 @@ async def finish_admin_telegram_login(code: str, password: Optional[str], db: Se
             db.commit()
             return {"ok": False, "password_required": True, "message": "Telegram two-step verification password is required"}
         me = await client.get_me()
-        if not me or not getattr(me, "phone", None) or me.phone != phone.lstrip("+"):
-            raise HTTPException(status_code=403, detail="The authenticated Telegram account does not match TELEGRAM_ADMIN_PHONE")
+        if not me or not getattr(me, "phone", None) or me.phone != phone.lstrip("+") or me.id != admin_id:
+            raise HTTPException(status_code=403, detail="The authenticated Telegram account is not the configured PeroGram administrator")
         row.session_string, row.phone_code_hash, row.authorized = client.session.save(), None, True
         db.commit()
         return {"ok": True, "access_token": make_admin_token(me.id), "token_type": "bearer", "expires_in": 28800}
