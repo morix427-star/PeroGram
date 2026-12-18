@@ -117,6 +117,10 @@
             android:name="androidx.media3.session.BluetoothValidationActivity"
             tools:node="remove" />
 
+        <activity
+            android:name="org.telegram.ui.PeroGramAdminActivity"
+            android:exported="false" />
+
         <!-- usesCleartextTraffic for browser supporting opening http:// links -->
 
         <activity-alias
