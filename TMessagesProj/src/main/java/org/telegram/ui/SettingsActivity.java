@@ -1241,6 +1241,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(SettingCell.Factory.of(22, 0xFFF45255, 0xFFDF3955, 0, getString(R.string.DebugClearLogs)));
         }
 
+        items.add(UItem.asShadow(null));
+        items.add(UItem.asHeader("PeroGram"));
+        items.add(SettingCell.Factory.of(24, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_business, "Панель администратора"));
         addVersionFooter(items);
     }
 
@@ -1418,6 +1421,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             case 22:
                 FileLog.cleanupLogs();
                 break;
+            case 24:
+                if (getParentActivity() != null) {
+                    getParentActivity().startActivity(new Intent(getParentActivity(), PeroGramAdminActivity.class));
+                }
+                break;
+
             case 23: {
                 if (MessagesController.getInstance(currentAccount).isFrozen()) {
                     AccountFrozenAlert.show(currentAccount);
