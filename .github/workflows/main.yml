@@ -1,4 +1,3 @@
-
 name: Build PeroGram APK
 
 on:
@@ -31,16 +30,17 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure preinstalled Android SDK
+        run: |
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          which sdkmanager
+          sdkmanager --version
 
       - name: Install Android SDK components
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-36"
-          sdkmanager "build-tools;36.0.0"
-          sdkmanager "ndk;27.2.12479018"
-          sdkmanager "cmake;3.22.1"
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Prepare signing key
         env:
@@ -49,6 +49,7 @@ jobs:
           test -n "$KEYSTORE_BASE64"
           mkdir -p "$RUNNER_TEMP/signing"
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/perogram.jks"
+          test -s "$RUNNER_TEMP/signing/perogram.jks"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/signing/perogram.jks" >> "$GITHUB_ENV"
 
       - name: Build PeroGram APK
