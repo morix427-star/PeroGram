@@ -41,6 +41,7 @@ public class PeroGramAdminActivity extends Activity {
     private EditText userIdInput;
     private EditText starsInput;
     private EditText gramInput;
+    private int usersStartIndex = -1;
 
     private String apiUrl(String path) {
         String base = BuildConfig.NIMARKO_API_BASE_URL == null ? "" : BuildConfig.NIMARKO_API_BASE_URL.trim();
@@ -137,6 +138,7 @@ public class PeroGramAdminActivity extends Activity {
 
         addSection("Пользователи PeroGram");
         addButton("Обновить список", this::loadUsers);
+        usersStartIndex = content.getChildCount();
         loadUsers();
     }
 
@@ -147,7 +149,9 @@ public class PeroGramAdminActivity extends Activity {
                 JSONObject result = request("GET", "/admin/users?limit=500", null, true);
                 JSONArray users = result.optJSONArray("users");
                 runOnUiThread(() -> {
-                    content.removeViews(Math.max(0, content.getChildCount() - (users == null ? 0 : users.length())), users == null ? 0 : users.length());
+                    if (usersStartIndex >= 0 && content.getChildCount() > usersStartIndex) {
+                        content.removeViews(usersStartIndex, content.getChildCount() - usersStartIndex);
+                    }
                     if (users == null) {
                         status.setText("Сервер не вернул список пользователей.");
                         return;
