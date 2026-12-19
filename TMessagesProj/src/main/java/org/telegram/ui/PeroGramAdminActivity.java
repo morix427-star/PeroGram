@@ -42,6 +42,11 @@ public class PeroGramAdminActivity extends Activity {
     private EditText userIdInput;
     private EditText starsInput;
     private EditText gramInput;
+    private EditText giftNameInput;
+    private EditText giftKeyInput;
+    private EditText giftPriceInput;
+    private EditText giftStockInput;
+    private int giftsStartIndex = -1;
     private int usersStartIndex = -1;
 
     private String apiUrl(String path) {
@@ -140,10 +145,76 @@ public class PeroGramAdminActivity extends Activity {
         addButton("Начислить Gram выбранному", () -> updateOne("gram_delta", parseAmount(gramInput)));
         addButton("Начислить Gram всем", () -> bulkAction("gram_delta", parseAmount(gramInput)));
 
+        addSection("Подарки PeroGram");
+        addText("Добавляй обычные подарки в каталог форка. Без фонов, моделей, цветов и крафта. Plush Pepe также доступен.");
+        giftNameInput = addInput("Название подарка (например, Plush Pepe)", InputType.TYPE_CLASS_TEXT);
+        giftKeyInput = addInput("Ключ подарка (например, plush_pepe)", InputType.TYPE_CLASS_TEXT);
+        giftPriceInput = addInput("Цена в звёздах", InputType.TYPE_CLASS_NUMBER);
+        giftStockInput = addInput("Количество на складе", InputType.TYPE_CLASS_NUMBER);
+        addButton("Добавить подарок в каталог", this::createGift);
+        addButton("Обновить список подарков", this::loadGifts);
+        giftsStartIndex = content.getChildCount();
+        loadGifts();
+
         addSection("Пользователи PeroGram");
         addButton("Обновить список", this::loadUsers);
         usersStartIndex = content.getChildCount();
         loadUsers();
+    }
+
+
+    private void createGift() {
+        String name = giftNameInput.getText().toString().trim();
+        String key = giftKeyInput.getText().toString().trim().toLowerCase();
+        int price = parseAmount(giftPriceInput);
+        int stock = parseAmount(giftStockInput);
+        if (name.length() < 2 || key.length() < 2 || price <= 0 || stock < 0) {
+            status.setText("Укажи название, ключ, цену больше нуля и количество (0 или больше).");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("name", name);
+            body.put("gift_key", key);
+            body.put("price_stars", price);
+            body.put("stock", stock);
+        } catch (Exception ignored) {}
+        runRequest("/admin/gifts", body, result -> {
+            status.setText("Подарок «" + result.optString("name") + "» добавлен в каталог.");
+            giftNameInput.setText(""); giftKeyInput.setText("");
+            giftPriceInput.setText(""); giftStockInput.setText("");
+            loadGifts();
+        });
+    }
+
+    private void loadGifts() {
+        status.setText("Загружаю каталог подарков…");
+        IO.execute(() -> {
+            try {
+                JSONObject result = request("GET", "/admin/gifts", null, true);
+                JSONArray gifts = result.optJSONArray("gifts");
+                runOnUiThread(() -> {
+                    if (giftsStartIndex >= 0 && content.getChildCount() > giftsStartIndex) {
+                        int end = usersStartIndex >= 0 ? usersStartIndex : content.getChildCount();
+                        if (end > giftsStartIndex) content.removeViews(giftsStartIndex, end - giftsStartIndex);
+                    }
+                    if (gifts == null) { status.setText("Не удалось получить каталог подарков."); return; }
+                    for (int i = 0; i < gifts.length(); i++) {
+                        JSONObject gift = gifts.optJSONObject(i);
+                        if (gift == null) continue;
+                        TextView row = new TextView(this);
+                        row.setText("🎁 " + gift.optString("name") + "  •  ⭐ " + gift.optInt("price_stars")
+                                + "  •  Остаток: " + gift.optInt("stock")
+                                + "\nКлюч: " + gift.optString("gift_key") + "  •  " + (gift.optBoolean("active") ? "Активен" : "Скрыт"));
+                        row.setTextSize(14); row.setTextColor(0xFF20242A);
+                        row.setPadding(dp(12), dp(12), dp(12), dp(12)); row.setBackgroundColor(0xFFFFFFFF);
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = dp(6);
+                        content.addView(row, giftsStartIndex + i, lp);
+                    }
+                    status.setText("Подарков в каталоге: " + gifts.length());
+                });
+            } catch (Exception e) { showError(e); }
+        });
     }
 
     private void loadUsers() {
