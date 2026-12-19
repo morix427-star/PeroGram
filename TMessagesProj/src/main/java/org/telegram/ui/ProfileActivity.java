@@ -16848,6 +16848,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 boolean rightIconIsPremium = false, rightIconIsStatus = false;
                 nameTextView[a].setRightDrawableOutside(a == 0);
                 if (a == 0 && !copyFromChatActivity) {
+                    if (user.id == getUserConfig().getClientUserId()) {
+                        user.verified = getParentActivity().getSharedPreferences("perogram", android.content.Context.MODE_PRIVATE)
+                                .getBoolean("owner_verified", false);
+                    }
                     if (user.scam || user.fake) {
                         nameTextView[a].setRightDrawable2(getScamDrawable(user.scam ? 0 : 1));
                         nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.ScamMessage);
