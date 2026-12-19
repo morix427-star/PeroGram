@@ -364,7 +364,7 @@ public class PeroGramAdminActivity extends Activity {
                         String line = "#" + id + "  @" + u.optString("username")
                                 + "\nНомер PeroGram: " + (u.optString("anonymous_number", "").isEmpty() ? "не назначен" : u.optString("anonymous_number"))
                                 + "\nВерификация: " + (u.optBoolean("verified") ? "✓ подтверждён" : "нет")
-                                + "\nPremium:  + (u.optBoolean("premium") ? "да" : "нет")
+                                + "\nPremium: " + (u.optBoolean("premium") ? "да" : "нет")
                                 + "   •   ⭐ " + u.optInt("stars_balance")
                                 + "   •   Gram " + u.optInt("gram_balance");
                         TextView row = new TextView(this);
