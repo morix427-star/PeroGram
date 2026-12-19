@@ -55,6 +55,15 @@ class GiftCatalogItem(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class ReceivedGift(Base):
+    __tablename__ = "received_gifts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipient_id: Mapped[int] = mapped_column(Integer, index=True)
+    gift_name: Mapped[str] = mapped_column(String(80))
+    gift_key: Mapped[str] = mapped_column(String(80))
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class AdminTelegramAuth(Base):
     __tablename__ = "admin_telegram_auth"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -100,6 +109,11 @@ class GiftCreateBody(BaseModel):
     gift_key: str = Field(min_length=2, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     price_stars: int = Field(ge=1, le=10000000)
     stock: int = Field(ge=0, le=10000000)
+
+class GiftSendBody(BaseModel):
+    username: str = Field(min_length=1, max_length=33)
+    gift_key: str = Field(min_length=2, max_length=80)
+
 
 class GiftUpdateBody(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=80)
@@ -348,6 +362,38 @@ def update_gift(gift_id: int, body: GiftUpdateBody, db: Session = Depends(get_db
 def list_users(limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db)):
     users = db.scalars(select(User).order_by(User.id.desc()).limit(limit)).all()
     return {"users": [public_user(u) for u in users]}
+
+@app.patch("/admin/users/by-username/{username}", dependencies=[Depends(require_admin)])
+def update_user_by_username(username: str, body: AdminUpdateBody, db: Session = Depends(get_db)):
+    normalized = username.strip().lstrip("@").lower()
+    user = db.scalar(select(User).where(User.username == normalized))
+    if not user:
+        raise HTTPException(status_code=404, detail="PeroGram user not found")
+    return update_user(user.id, body, db)
+
+
+@app.post("/admin/gifts/send", dependencies=[Depends(require_admin)])
+def send_gift(body: GiftSendBody, db: Session = Depends(get_db)):
+    username = body.username.strip().lstrip("@").lower()
+    recipient = db.scalar(select(User).where(User.username == username, User.active == True))
+    if not recipient:
+        raise HTTPException(status_code=404, detail="PeroGram user not found")
+    gift = db.scalar(select(GiftCatalogItem).where(
+        GiftCatalogItem.gift_key == body.gift_key.strip().lower(),
+        GiftCatalogItem.active == True
+    ))
+    if not gift:
+        raise HTTPException(status_code=404, detail="Gift not found or inactive")
+    if gift.stock <= 0:
+        raise HTTPException(status_code=409, detail="Gift is out of stock")
+    gift.stock -= 1
+    received = ReceivedGift(recipient_id=recipient.id, gift_name=gift.name, gift_key=gift.gift_key)
+    db.add(received)
+    db.commit()
+    db.refresh(received)
+    return {"ok": True, "recipient": recipient.username,
+            "gift": {"id": received.id, "name": received.gift_name, "gift_key": received.gift_key}}
+
 
 @app.get("/admin/users/{user_id}", dependencies=[Depends(require_admin)])
 def get_user(user_id: int, db: Session = Depends(get_db)):
