@@ -519,7 +519,7 @@ async def admin_verify_password(body: dict, db: Session = Depends(get_db)):
 
 
 @app.get("/users/verification")
-def public_user_verification(phone: str = Query(min_length=8, max_length=20, pattern=r"^\\+[1-9][0-9]{7,14}$"), db: Session = Depends(get_db)):
+def public_user_verification(phone: str = Query(min_length=8, max_length=20, pattern=r"^\+[1-9][0-9]{7,14}$"), db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.phone == phone, User.active == True))
     return {"verified": bool(user and user.verified)}
 
