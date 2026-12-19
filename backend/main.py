@@ -44,6 +44,7 @@ class User(Base):
     stars_balance: Mapped[int] = mapped_column(Integer, default=0)
     anonymous_number: Mapped[Optional[str]] = mapped_column(String(16), unique=True, nullable=True)
     phone: Mapped[Optional[str]] = mapped_column(String(20), unique=True, index=True, nullable=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
@@ -103,6 +104,9 @@ with engine.begin() as connection:
 if "anonymous_number" not in {column["name"] for column in inspect(engine).get_columns("users")}:
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE users ADD COLUMN anonymous_number VARCHAR(16)"))
+if "verified" not in {column["name"] for column in inspect(engine).get_columns("users")}:
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE users ADD COLUMN verified BOOLEAN NOT NULL DEFAULT FALSE"))
 # Upgrade databases created by earlier versions without deleting existing balances.
 if "stars_balance" not in {column["name"] for column in inspect(engine).get_columns("users")}:
     with engine.begin() as connection:
@@ -191,6 +195,10 @@ class AnonymousNumberBody(BaseModel):
     number: Optional[str] = Field(default=None, max_length=16)
 
 
+class VerificationBody(BaseModel):
+    verified: bool
+
+
 class GiftCreateBody(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     gift_key: str = Field(min_length=2, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
@@ -235,6 +243,7 @@ def public_user(user: User):
         "stars_balance": user.stars_balance,
         "anonymous_number": user.anonymous_number,
         "phone_verified": bool(user.phone),
+        "verified": bool(user.verified),
         "active": user.active,
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
@@ -612,6 +621,21 @@ def set_anonymous_number(username: str, body: AnonymousNumberBody, db: Session =
     db.commit()
     db.refresh(user)
     return {"ok": True, "username": user.username, "anonymous_number": user.anonymous_number}
+
+
+@app.put("/admin/users/by-username/{username}/verification", dependencies=[Depends(require_admin)])
+def set_user_verification(username: str, body: VerificationBody, db: Session = Depends(get_db)):
+    normalized = username.strip().lstrip("@").lower()
+    user = db.scalar(select(User).where(User.username == normalized))
+    if not user:
+        raise HTTPException(status_code=404, detail="PeroGram user not found")
+    admin_phone = os.getenv("TELEGRAM_ADMIN_PHONE", "").strip()
+    if not admin_phone or not user.phone or user.phone != admin_phone:
+        raise HTTPException(status_code=403, detail="Verification is reserved for the verified PeroGram owner account")
+    user.verified = body.verified
+    db.commit()
+    db.refresh(user)
+    return {"ok": True, "username": user.username, "verified": user.verified}
 
 
 @app.patch("/admin/users/by-username/{username}", dependencies=[Depends(require_admin)])
