@@ -55,6 +55,12 @@ class GiftCatalogItem(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class PeroGramAdminWallet(Base):
+    __tablename__ = "perogram_admin_wallet"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    stars_balance: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class ReceivedGift(Base):
     __tablename__ = "received_gifts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -110,7 +116,7 @@ class GiftCreateBody(BaseModel):
     price_stars: int = Field(ge=1, le=10000000)
     stock: int = Field(ge=0, le=10000000)
 
-class GiftSendBody(BaseModel):
+class WalletCreditBody(BaseModel):\n    amount: int = Field(gt=0, le=100000000)\n\n\nclass GiftSendBody(BaseModel):
     username: str = Field(min_length=1, max_length=33)
     gift_key: str = Field(min_length=2, max_length=80)
 
