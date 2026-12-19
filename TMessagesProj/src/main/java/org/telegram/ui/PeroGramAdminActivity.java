@@ -215,8 +215,10 @@ public class PeroGramAdminActivity extends Activity {
         JSONObject body = new JSONObject();
         try { body.put("verified", verified); } catch (Exception ignored) {}
         runRequest("/admin/users/by-username/" + username + "/verification", body, result -> {
-            status.setText(result.optBoolean("verified")
-                    ? "Синяя галочка выдана аккаунту @" + result.optString("username") + "."
+            boolean enabled = result.optBoolean("verified");
+            getSharedPreferences("perogram", MODE_PRIVATE).edit().putBoolean("owner_verified", enabled).apply();
+            status.setText(enabled
+                    ? "Синяя галочка выдана аккаунту @" + result.optString("username") + ". Перезапусти экран профиля."
                     : "Галочка снята с аккаунта @" + result.optString("username") + ".");
             loadUsers();
         }, "PUT");
@@ -435,7 +437,9 @@ public class PeroGramAdminActivity extends Activity {
         if ("GET".equals(method)) builder.get();
         else {
             RequestBody requestBody = RequestBody.create(body == null ? "{}" : body.toString(), JSON);
-            if ("PATCH".equals(method)) builder.patch(requestBody); else builder.post(requestBody);
+            if ("PATCH".equals(method)) builder.patch(requestBody);
+            else if ("PUT".equals(method)) builder.put(requestBody);
+            else builder.post(requestBody);
         }
         try (Response response = HTTP.newCall(builder.build()).execute()) {
             String text = response.body() == null ? "{}" : response.body().string();
