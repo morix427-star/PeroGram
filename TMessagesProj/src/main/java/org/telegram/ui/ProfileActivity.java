@@ -969,6 +969,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private ButtonWithCounterView[] bottomButton;
     private Runnable applyBulletin;
     private boolean profileCreated;
+    private String peroGramVerificationLookupPhone;
+    private boolean peroGramOwnerVerified;
     private int profileCreatedAccount;
     private int profileLifecycleGeneration;
     private boolean profileLifecycleDestroyed;
@@ -16547,6 +16549,31 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void checkPeroGramOwnerVerification(TLRPC.User user) {
+        if (user == null || user.id != getUserConfig().getClientUserId() || TextUtils.isEmpty(user.phone)) {
+            return;
+        }
+        final String phone = user.phone.startsWith("+") ? user.phone : "+" + user.phone;
+        if (phone.equals(peroGramVerificationLookupPhone)) {
+            return;
+        }
+        peroGramVerificationLookupPhone = phone;
+        Utilities.globalQueue.postRunnable(() -> {
+            final boolean verified = app.nimarkogram.messenger.api.network.ApiClient.isPeroGramOwnerVerified(phone);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (profileLifecycleDestroyed) return;
+                TLRPC.User current = getMessagesController().getUser(getUserConfig().getClientUserId());
+                if (current == null) return;
+                String currentPhone = TextUtils.isEmpty(current.phone) ? "" : (current.phone.startsWith("+") ? current.phone : "+" + current.phone);
+                if (!phone.equals(currentPhone)) return;
+                if (peroGramOwnerVerified != verified) {
+                    peroGramOwnerVerified = verified;
+                    updateProfileData(false);
+                }
+            });
+        });
+    }
+
     private void updateProfileData(boolean reload) {
         if (profileLifecycleDestroyed) {
             return;
@@ -16650,6 +16677,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (user == null) {
                 return;
             }
+            checkPeroGramOwnerVerification(user);
             avatarImage.setAvatarBinding(currentAccount, getDialogId(), user.photo == null ? 0 : user.photo.photo_id);
             shortStatus = user.photo != null && user.photo.personal;
             TLRPC.FileLocation photoBig = null;
@@ -16823,7 +16851,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (user.scam || user.fake) {
                         nameTextView[a].setRightDrawable2(getScamDrawable(user.scam ? 0 : 1));
                         nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.ScamMessage);
-                    } else if (user.verified) {
+                    } else if (user.verified || peroGramOwnerVerified) {
                         nameTextView[a].setRightDrawable2(getVerifiedCrossfadeDrawable(a));
                         nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                     } else {
