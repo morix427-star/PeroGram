@@ -129,7 +129,7 @@ public class PeroGramAdminActivity extends Activity {
     private void showDashboard() {
         buildPage("Панель администратора PeroGram");
         addText("Управление только внутренними аккаунтами PeroGram, их Premium, звёздами и Gram.");
-        userIdInput = addInput("ID пользователя PeroGram", InputType.TYPE_CLASS_NUMBER);
+        userIdInput = addInput("@username пользователя PeroGram", InputType.TYPE_CLASS_TEXT);
         starsInput = addInput("Количество звёзд для начисления", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
         gramInput = addInput("Количество Gram для начисления", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
 
@@ -153,7 +153,7 @@ public class PeroGramAdminActivity extends Activity {
         giftPriceInput = addInput("Цена в звёздах", InputType.TYPE_CLASS_NUMBER);
         giftStockInput = addInput("Количество на складе", InputType.TYPE_CLASS_NUMBER);
         addButton("Добавить подарок в каталог", this::createGift);
-        addButton("Обновить список подарков", this::loadGifts);
+        addButton("Отправить подарок этому пользователю", this::sendGift);\n        addButton("Обновить список подарков", this::loadGifts);
         giftsList = new LinearLayout(this);
         giftsList.setOrientation(LinearLayout.VERTICAL);
         content.addView(giftsList, new LinearLayout.LayoutParams(-1, -2));
@@ -183,6 +183,25 @@ public class PeroGramAdminActivity extends Activity {
             status.setText("Подарок «" + result.optString("name") + "» добавлен в каталог.");
             giftNameInput.setText(""); giftKeyInput.setText("");
             giftPriceInput.setText(""); giftStockInput.setText("");
+            loadGifts();
+        });
+    }
+
+    private void sendGift() {
+        String username = userIdInput.getText().toString().trim();
+        String giftKey = giftKeyInput.getText().toString().trim();
+        if (username.isEmpty() || giftKey.isEmpty()) {
+            status.setText("Укажи @username получателя и ключ подарка.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("username", username);
+            body.put("gift_key", giftKey);
+        } catch (Exception ignored) {}
+        runRequest("/admin/gifts/send", body, result -> {
+            status.setText("Подарок «" + result.optJSONObject("gift").optString("name")
+                    + "» отправлен пользователю @" + result.optString("recipient") + " в PeroGram.");
             loadGifts();
         });
     }
@@ -245,7 +264,7 @@ public class PeroGramAdminActivity extends Activity {
                         row.setTextColor(0xFF20242A);
                         row.setPadding(dp(12), dp(12), dp(12), dp(12));
                         row.setBackgroundColor(0xFFFFFFFF);
-                        row.setOnClickListener(v -> userIdInput.setText(id));
+                        row.setOnClickListener(v -> userIdInput.setText("@" + u.optString("username")));
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
                         lp.bottomMargin = dp(6);
                         content.addView(row, lp);
@@ -259,7 +278,7 @@ public class PeroGramAdminActivity extends Activity {
 
     private void updateOne(String key, Object value) {
         String id = userIdInput.getText().toString().trim();
-        if (id.isEmpty()) { status.setText("Сначала выберите пользователя из списка."); return; }
+        if (id.isEmpty()) { status.setText("Укажи @username или выбери пользователя из списка."); return; }
         if (value instanceof Integer && (Integer) value <= 0) { status.setText("Введите положительное количество."); return; }
         JSONObject body = new JSONObject();
         try { body.put(key, value); } catch (Exception ignored) {}
