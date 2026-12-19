@@ -408,26 +408,6 @@ def send_user_gift(body: GiftSendBody, sender: User = Depends(current_user), db:
     return {"ok": True, "stars_balance": sender.stars_balance,
             "recipient": recipient.username, "gift": {"id": received.id, "name": received.gift_name, "gift_key": received.gift_key, "price_stars": received.price_stars}}
 
-@app.get("/admin/wallet", dependencies=[Depends(require_admin)])
-def get_admin_wallet(db: Session = Depends(get_db)):
-    wallet = db.get(PeroGramAdminWallet, 1)
-    if not wallet:
-        wallet = PeroGramAdminWallet(id=1, stars_balance=0)
-        db.add(wallet)
-        db.commit()
-        db.refresh(wallet)
-    return {"stars_balance": wallet.stars_balance}
-
-@app.post("/admin/wallet/credit", dependencies=[Depends(require_admin)])
-def credit_admin_wallet(body: WalletCreditBody, db: Session = Depends(get_db)):
-    wallet = db.get(PeroGramAdminWallet, 1)
-    if not wallet:
-        wallet = PeroGramAdminWallet(id=1, stars_balance=0)
-        db.add(wallet)
-    wallet.stars_balance += body.amount
-    db.commit()
-    return {"ok": True, "stars_balance": wallet.stars_balance}
-
 @app.get("/admin/gifts", dependencies=[Depends(require_admin)])
 def list_admin_gifts(db: Session = Depends(get_db)):
     gifts = db.scalars(select(GiftCatalogItem).order_by(GiftCatalogItem.id.desc())).all()
