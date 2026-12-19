@@ -46,7 +46,7 @@ public class PeroGramAdminActivity extends Activity {
     private EditText giftKeyInput;
     private EditText giftPriceInput;
     private EditText giftStockInput;
-    private int giftsStartIndex = -1;
+    private LinearLayout giftsList;
     private int usersStartIndex = -1;
 
     private String apiUrl(String path) {
@@ -153,7 +153,9 @@ public class PeroGramAdminActivity extends Activity {
         giftStockInput = addInput("Количество на складе", InputType.TYPE_CLASS_NUMBER);
         addButton("Добавить подарок в каталог", this::createGift);
         addButton("Обновить список подарков", this::loadGifts);
-        giftsStartIndex = content.getChildCount();
+        giftsList = new LinearLayout(this);
+        giftsList.setOrientation(LinearLayout.VERTICAL);
+        content.addView(giftsList, new LinearLayout.LayoutParams(-1, -2));
         loadGifts();
 
         addSection("Пользователи PeroGram");
@@ -194,10 +196,7 @@ public class PeroGramAdminActivity extends Activity {
                 JSONObject result = request("GET", "/admin/gifts", null, true);
                 JSONArray gifts = result.optJSONArray("gifts");
                 runOnUiThread(() -> {
-                    if (giftsStartIndex >= 0 && content.getChildCount() > giftsStartIndex) {
-                        int end = usersStartIndex >= 0 ? usersStartIndex : content.getChildCount();
-                        if (end > giftsStartIndex) content.removeViews(giftsStartIndex, end - giftsStartIndex);
-                    }
+                    giftsList.removeAllViews();
                     if (gifts == null) { status.setText("Не удалось получить каталог подарков."); return; }
                     for (int i = 0; i < gifts.length(); i++) {
                         JSONObject gift = gifts.optJSONObject(i);
@@ -209,7 +208,7 @@ public class PeroGramAdminActivity extends Activity {
                         row.setTextSize(14); row.setTextColor(0xFF20242A);
                         row.setPadding(dp(12), dp(12), dp(12), dp(12)); row.setBackgroundColor(0xFFFFFFFF);
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = dp(6);
-                        content.addView(row, giftsStartIndex + i, lp);
+                        giftsList.addView(row, lp);
                     }
                     status.setText("Подарков в каталоге: " + gifts.length());
                 });
