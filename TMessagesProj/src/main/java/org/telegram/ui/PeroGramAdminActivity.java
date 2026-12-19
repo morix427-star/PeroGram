@@ -160,6 +160,11 @@ public class PeroGramAdminActivity extends Activity {
         addButton("Выдать / изменить номер выбранному", this::assignAnonymousNumber);
         addButton("Снять анонимный номер у выбранного", () -> assignAnonymousNumber(true));
 
+        addSection("Верификация аккаунта");
+        addText("Синяя галочка доступна только аккаунту владельца с подтверждённым номером администратора Telegram.");
+        addButton("Выдать галочку моему аккаунту", () -> setOwnerVerification(true));
+        addButton("Снять галочку с моего аккаунта", () -> setOwnerVerification(false));
+
         addSection("Premium PeroGram");
         addButton("Выдать Premium всем", () -> bulkAction("premium", true));
         addButton("Выдать Premium выбранному", () -> updateOne("premium", true));
@@ -200,6 +205,22 @@ public class PeroGramAdminActivity extends Activity {
         usersStartIndex = content.getChildCount();
     }
 
+
+    private void setOwnerVerification(boolean verified) {
+        String username = userIdInput == null ? "" : userIdInput.getText().toString().trim().replace("@", "");
+        if (username.isEmpty()) {
+            status.setText("Укажи свой @username PeroGram в поле пользователя.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try { body.put("verified", verified); } catch (Exception ignored) {}
+        runRequest("/admin/users/by-username/" + username + "/verification", body, result -> {
+            status.setText(result.optBoolean("verified")
+                    ? "Синяя галочка выдана аккаунту @" + result.optString("username") + "."
+                    : "Галочка снята с аккаунта @" + result.optString("username") + ".");
+            loadUsers();
+        }, "PUT");
+    }
 
     private void assignAnonymousNumber() { assignAnonymousNumber(false); }
 
@@ -342,6 +363,7 @@ public class PeroGramAdminActivity extends Activity {
                         final String id = String.valueOf(u.optInt("id"));
                         String line = "#" + id + "  @" + u.optString("username")
                                 + "\nНомер PeroGram: " + (u.optString("anonymous_number", "").isEmpty() ? "не назначен" : u.optString("anonymous_number"))
+                                + "\nВерификация: " + (u.optBoolean("verified") ? "✓ подтверждён" : "нет")
                                 + "\nPremium:  + (u.optBoolean("premium") ? "да" : "нет")
                                 + "   •   ⭐ " + u.optInt("stars_balance")
                                 + "   •   Gram " + u.optInt("gram_balance");
