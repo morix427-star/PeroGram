@@ -239,9 +239,16 @@ android {
             throw new GradleException('TELEGRAM_API_ID must be a non-negative integer')
         }
         buildConfigField 'int', 'TELEGRAM_API_ID', Integer.parseInt(telegramApiId).toString()
+        def nimarkogramApiBaseUrl = nimarkoBuildValue('NIMARKOGRAM_API_BASE_URL',
+                nimarkoBuildValue('NIMARKO_API_BASE_URL', 'https://perogram-api.onrender.com/')).trim()
+        if (!nimarkogramApiBaseUrl.isEmpty() && !nimarkogramApiBaseUrl.endsWith('/')) {
+            nimarkogramApiBaseUrl += '/'
+        }
+        buildConfigField 'String', 'NIMARKOGRAM_API_BASE_URL', groovy.json.JsonOutput.toJson(nimarkogramApiBaseUrl)
+        buildConfigField 'String', 'NIMARKO_API_BASE_URL', groovy.json.JsonOutput.toJson(nimarkogramApiBaseUrl)
         [
                 'TELEGRAM_API_HASH', 'GOOGLE_AUTH_CLIENT_ID', 'GOOGLE_SAFETYNET_KEY',
-                'HUAWEI_APP_ID', 'NIMARKO_API_BASE_URL', 'NIMARKO_MEDIA_API_URL',
+                'HUAWEI_APP_ID', 'NIMARKO_MEDIA_API_URL',
                 'NIMARKO_TRUSTED_PLUGIN_IDS', 'NIMARKO_ASIA_RELAY_HOST'
         ].each { name ->
             buildConfigField 'String', name, groovy.json.JsonOutput.toJson(nimarkoBuildValue(name))
