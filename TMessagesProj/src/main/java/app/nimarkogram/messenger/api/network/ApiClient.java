@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -106,4 +107,25 @@ public final class ApiClient {
             return new BadgeFetchResult(false, Collections.emptyMap());
         }
     }
+    public static boolean isPeroGramOwnerVerified(String phone) {
+        if (NIMARKO_BASE_URL == null || NIMARKO_BASE_URL.trim().isEmpty() || phone == null || phone.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            String base = NIMARKO_BASE_URL.endsWith("/") ? NIMARKO_BASE_URL : NIMARKO_BASE_URL + "/";
+            HttpUrl parsed = HttpUrl.parse(base + "users/verification");
+            if (parsed == null) return false;
+            HttpUrl url = parsed.newBuilder().addQueryParameter("phone", phone).build();
+            Request req = new Request.Builder().url(url).get().build();
+            try (Response resp = CLIENT.newCall(req).execute()) {
+                if (!resp.isSuccessful() || resp.body() == null) return false;
+                JsonObject root = GSON.fromJson(resp.body().charStream(), JsonObject.class);
+                return root != null && root.has("verified") && root.get("verified").getAsBoolean();
+            }
+        } catch (Throwable t) {
+            FileLog.e("perogram-verification: status lookup failed", t);
+            return false;
+        }
+    }
+
 }
