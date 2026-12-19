@@ -47,6 +47,8 @@ public class PeroGramAdminActivity extends Activity {
     private EditText giftKeyInput;
     private EditText giftPriceInput;
     private EditText giftStockInput;
+    private EditText walletCreditInput;
+    private TextView walletBalanceView;
     private LinearLayout giftsList;
     private int usersStartIndex = -1;
 
@@ -138,6 +140,16 @@ public class PeroGramAdminActivity extends Activity {
         addButton("Выдать Premium выбранному", () -> updateOne("premium", true));
         addButton("Снять Premium у выбранного", () -> updateOne("premium", false));
 
+        addSection("Кошелёк администратора PeroGram");
+        walletBalanceView = new TextView(this);
+        walletBalanceView.setText("Баланс: загружается…");
+        walletBalanceView.setTextSize(17);
+        walletBalanceView.setTextColor(0xFF20242A);
+        content.addView(walletBalanceView, new LinearLayout.LayoutParams(-1, -2));
+        walletCreditInput = addInput("Сколько Stars добавить в мой кошелёк", InputType.TYPE_CLASS_NUMBER);
+        addButton("Начислить Stars в мой кошелёк", this::creditWallet);
+        addButton("Обновить баланс кошелька", this::loadWallet);
+
         addSection("Звёзды PeroGram");
         addButton("Начислить звёзды выбранному", () -> updateOne("stars_delta", parseAmount(starsInput)));
         addButton("Начислить звёзды всем", () -> bulkAction("stars_delta", parseAmount(starsInput)));
@@ -153,7 +165,8 @@ public class PeroGramAdminActivity extends Activity {
         giftPriceInput = addInput("Цена в звёздах", InputType.TYPE_CLASS_NUMBER);
         giftStockInput = addInput("Количество на складе", InputType.TYPE_CLASS_NUMBER);
         addButton("Добавить подарок в каталог", this::createGift);
-        addButton("Отправить подарок этому пользователю", this::sendGift);\n        addButton("Обновить список подарков", this::loadGifts);
+        addButton("Отправить подарок этому пользователю (спишется с моего кошелька)", this::sendGift);
+        addButton("Обновить список подарков", this::loadGifts);
         giftsList = new LinearLayout(this);
         giftsList.setOrientation(LinearLayout.VERTICAL);
         content.addView(giftsList, new LinearLayout.LayoutParams(-1, -2));
@@ -162,6 +175,32 @@ public class PeroGramAdminActivity extends Activity {
         usersStartIndex = content.getChildCount();
     }
 
+
+    private void creditWallet() {
+        int amount = parseAmount(walletCreditInput);
+        if (amount <= 0) { status.setText("Укажи положительное количество Stars."); return; }
+        JSONObject body = new JSONObject();
+        try { body.put("amount", amount); } catch (Exception ignored) {}
+        runRequest("/admin/wallet/credit", body, result -> {
+            walletCreditInput.setText("");
+            status.setText("В кошелёк PeroGram добавлено " + amount + " Stars.");
+            showWalletBalance(result.optInt("stars_balance"));
+        });
+    }
+
+    private void loadWallet() {
+        if (!adminReady) return;
+        IO.execute(() -> {
+            try {
+                JSONObject result = request("GET", "/admin/wallet", null, true);
+                runOnUiThread(() -> showWalletBalance(result.optInt("stars_balance")));
+            } catch (Exception e) { showError(e); }
+        });
+    }
+
+    private void showWalletBalance(int balance) {
+        if (walletBalanceView != null) walletBalanceView.setText("⭐ Мой баланс PeroGram: " + balance + " Stars");
+    }
 
     private void createGift() {
         String name = giftNameInput.getText().toString().trim();
@@ -201,7 +240,8 @@ public class PeroGramAdminActivity extends Activity {
         } catch (Exception ignored) {}
         runRequest("/admin/gifts/send", body, result -> {
             status.setText("Подарок «" + result.optJSONObject("gift").optString("name")
-                    + "» отправлен пользователю @" + result.optString("recipient") + " в PeroGram.");
+                    + "» отправлен @" + result.optString("recipient") + ". Остаток кошелька: " + result.optInt("wallet_stars_balance") + " Stars.");
+            showWalletBalance(result.optInt("wallet_stars_balance"));
             loadGifts();
         });
     }
@@ -282,8 +322,8 @@ public class PeroGramAdminActivity extends Activity {
         if (value instanceof Integer && (Integer) value <= 0) { status.setText("Введите положительное количество."); return; }
         JSONObject body = new JSONObject();
         try { body.put(key, value); } catch (Exception ignored) {}
-        runRequest("/admin/users/" + id, body, result -> {
-            status.setText("Изменения сохранены для пользователя #" + id + ".");
+        runRequest("/admin/users/by-username/" + id.replace("@", ""), body, result -> {
+            status.setText("Изменения сохранены для @" + result.optString("username") + ".");
             loadUsers();
         }, "PATCH");
     }
