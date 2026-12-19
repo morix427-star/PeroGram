@@ -92,10 +92,17 @@ public class PeroGramAdminActivity extends Activity {
     }
 
     private void openAdminForCurrentAccount() {
-        // Показываем интерфейс сразу; авторизация выполняется в фоне.
-        showDashboard();
-        status.setText("Панель открыта. Подключаю права администратора…");
+        buildPage("Панель администратора PeroGram");
+        status.setText("Проверяю права администратора…");
         long telegramUserId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+        if (telegramUserId <= 0) {
+            status.setText("Не удалось определить Telegram-аккаунт. Перезапусти приложение и попробуй снова.");
+            return;
+        }
+        if (BuildConfig.NIMARKO_API_BASE_URL == null || BuildConfig.NIMARKO_API_BASE_URL.trim().isEmpty()) {
+            status.setText("Не настроен адрес PeroGram API. Укажи NIMARKO_API_BASE_URL в конфигурации сборки.");
+            return;
+        }
         JSONObject body = new JSONObject();
         try { body.put("telegram_user_id", telegramUserId); } catch (Exception ignored) {}
         IO.execute(() -> {
@@ -105,11 +112,22 @@ public class PeroGramAdminActivity extends Activity {
                 if (token.isEmpty()) throw new IOException("Сервер не выдал токен администратора.");
                 adminToken = token;
                 adminReady = true;
-                runOnUiThread(() -> status.setText("Панель администратора готова."));
-                loadGifts();
-                loadUsers();
+                runOnUiThread(() -> {
+                    showDashboard();
+                    status.setText("Права администратора подтверждены.");
+                    loadWallet();
+                    loadGifts();
+                    loadUsers();
+                });
             } catch (Exception e) {
-                showError(e);
+                adminReady = false;
+                adminToken = null;
+                runOnUiThread(() -> {
+                    buildPage("Доступ к PeroGram Admin");
+                    String message = e.getMessage() == null ? "Не удалось проверить права администратора." : e.getMessage();
+                    status.setText("Доступ запрещён или сервер недоступен. " + message);
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
