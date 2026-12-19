@@ -201,6 +201,19 @@ def telegram_credentials():
         raise HTTPException(status_code=503, detail="Telegram API credentials, admin phone, or TELEGRAM_ADMIN_ID are not configured in Render")
     return int(api_id), api_hash, phone, int(admin_id)
 
+@app.post("/admin/auth/device")
+def admin_device_auth(body: dict):
+    # Convenience sign-in for the owner account inside the PeroGram client.
+    # This checks the claimed Telegram ID; it is not a strong identity proof.
+    allowed_admin_id = os.getenv("TELEGRAM_ADMIN_ID", "").strip()
+    try:
+        telegram_user_id = int(body.get("telegram_user_id", 0))
+    except (TypeError, ValueError):
+        telegram_user_id = 0
+    if not allowed_admin_id.isdigit() or telegram_user_id != int(allowed_admin_id):
+        raise HTTPException(status_code=403, detail="This Telegram account is not the PeroGram administrator")
+    return {"ok": True, "access_token": make_admin_token(telegram_user_id), "token_type": "bearer", "expires_in": 28800}
+
 @app.post("/admin/auth/request-code")
 async def admin_request_code(db: Session = Depends(get_db)):
     api_id, api_hash, phone, admin_id = telegram_credentials()
