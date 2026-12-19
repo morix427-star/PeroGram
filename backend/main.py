@@ -44,6 +44,17 @@ class User(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+
+class GiftCatalogItem(Base):
+    __tablename__ = "gift_catalog"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), index=True)
+    gift_key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    price_stars: Mapped[int] = mapped_column(Integer)
+    stock: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
 class AdminTelegramAuth(Base):
     __tablename__ = "admin_telegram_auth"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -82,6 +93,25 @@ class AdminUpdateBody(BaseModel):
     premium: Optional[bool] = None
     gram_delta: Optional[int] = Field(default=None, ge=-1000000, le=1000000)
     stars_delta: Optional[int] = Field(default=None, ge=-1000000, le=1000000)
+
+
+class GiftCreateBody(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    gift_key: str = Field(min_length=2, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    price_stars: int = Field(ge=1, le=10000000)
+    stock: int = Field(ge=0, le=10000000)
+
+class GiftUpdateBody(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=80)
+    price_stars: Optional[int] = Field(default=None, ge=1, le=10000000)
+    stock: Optional[int] = Field(default=None, ge=0, le=10000000)
+    active: Optional[bool] = None
+
+def public_gift(gift: GiftCatalogItem):
+    return {"id": gift.id, "name": gift.name, "gift_key": gift.gift_key,
+            "price_stars": gift.price_stars, "stock": gift.stock,
+            "active": gift.active,
+            "created_at": gift.created_at.isoformat() if gift.created_at else None}
 
 class AdminBulkBody(BaseModel):
     premium: Optional[bool] = None
@@ -277,6 +307,42 @@ async def admin_verify_password(body: dict, db: Session = Depends(get_db)):
     if not password or len(password) > 256:
         raise HTTPException(status_code=422, detail="Telegram two-step verification password is required")
     return await finish_admin_telegram_login("", password, db)
+
+
+@app.get("/gifts")
+def list_public_gifts(db: Session = Depends(get_db)):
+    gifts = db.scalars(select(GiftCatalogItem).where(GiftCatalogItem.active == True, GiftCatalogItem.stock > 0).order_by(GiftCatalogItem.id.desc())).all()
+    return {"gifts": [public_gift(g) for g in gifts]}
+
+@app.get("/admin/gifts", dependencies=[Depends(require_admin)])
+def list_admin_gifts(db: Session = Depends(get_db)):
+    gifts = db.scalars(select(GiftCatalogItem).order_by(GiftCatalogItem.id.desc())).all()
+    return {"gifts": [public_gift(g) for g in gifts]}
+
+@app.post("/admin/gifts", dependencies=[Depends(require_admin)])
+def create_gift(body: GiftCreateBody, db: Session = Depends(get_db)):
+    key = body.gift_key.strip().lower()
+    if db.scalar(select(GiftCatalogItem).where(GiftCatalogItem.gift_key == key)):
+        raise HTTPException(status_code=409, detail="Gift with this key already exists")
+    gift = GiftCatalogItem(name=body.name.strip(), gift_key=key, price_stars=body.price_stars, stock=body.stock, active=True)
+    db.add(gift)
+    db.commit()
+    db.refresh(gift)
+    return public_gift(gift)
+
+@app.patch("/admin/gifts/{gift_id}", dependencies=[Depends(require_admin)])
+def update_gift(gift_id: int, body: GiftUpdateBody, db: Session = Depends(get_db)):
+    gift = db.get(GiftCatalogItem, gift_id)
+    if not gift:
+        raise HTTPException(status_code=404, detail="Gift not found")
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="No changes supplied")
+    for key, value in changes.items():
+        setattr(gift, key, value.strip() if key == "name" else value)
+    db.commit()
+    db.refresh(gift)
+    return public_gift(gift)
 
 @app.get("/admin/users", dependencies=[Depends(require_admin)])
 def list_users(limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db)):
