@@ -65,8 +65,10 @@ class ReceivedGift(Base):
     __tablename__ = "received_gifts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     recipient_id: Mapped[int] = mapped_column(Integer, index=True)
+    sender_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     gift_name: Mapped[str] = mapped_column(String(80))
     gift_key: Mapped[str] = mapped_column(String(80))
+    price_stars: Mapped[int] = mapped_column(Integer, default=0)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
@@ -83,6 +85,12 @@ Base.metadata.create_all(bind=engine)
 if "stars_balance" not in {column["name"] for column in inspect(engine).get_columns("users")}:
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE users ADD COLUMN stars_balance INTEGER NOT NULL DEFAULT 0"))
+_gift_columns = {column["name"] for column in inspect(engine).get_columns("received_gifts")}
+with engine.begin() as connection:
+    if "sender_id" not in _gift_columns:
+        connection.execute(text("ALTER TABLE received_gifts ADD COLUMN sender_id INTEGER"))
+    if "price_stars" not in _gift_columns:
+        connection.execute(text("ALTER TABLE received_gifts ADD COLUMN price_stars INTEGER NOT NULL DEFAULT 0"))
 
 app = FastAPI(title="PeroGram API", version="1.1.0")
 
@@ -116,7 +124,11 @@ class GiftCreateBody(BaseModel):
     price_stars: int = Field(ge=1, le=10000000)
     stock: int = Field(ge=0, le=10000000)
 
-class WalletCreditBody(BaseModel):\n    amount: int = Field(gt=0, le=100000000)\n\n\nclass GiftSendBody(BaseModel):
+class WalletCreditBody(BaseModel):
+    amount: int = Field(gt=0, le=100000000)
+
+
+class GiftSendBody(BaseModel):
     username: str = Field(min_length=1, max_length=33)
     gift_key: str = Field(min_length=2, max_length=80)
 
@@ -232,9 +244,28 @@ def login(body: LoginBody, db: Session = Depends(get_db)):
     db.commit()
     return {"user": public_user(user), "access_token": token, "token_type": "bearer"}
 
+def gift_history_for(user_id: int, db: Session):
+    received = db.scalars(select(ReceivedGift).where(ReceivedGift.recipient_id == user_id).order_by(ReceivedGift.id.desc())).all()
+    sent = db.scalars(select(ReceivedGift).where(ReceivedGift.sender_id == user_id).order_by(ReceivedGift.id.desc())).all()
+    def serialize(gift, other_id, other_label):
+        other = db.get(User, other_id) if other_id else None
+        return {"id": gift.id, "name": gift.gift_name, "gift_key": gift.gift_key,
+                "price_stars": gift.price_stars, other_label: other.username if other else "PeroGram",
+                "sent_at": gift.sent_at.isoformat() if gift.sent_at else None}
+    return {"received_gifts": [serialize(g, g.sender_id, "from_username") for g in received],
+            "sent_gifts": [serialize(g, g.recipient_id, "to_username") for g in sent]}
+
 @app.get("/me")
-def me(user: User = Depends(current_user)):
-    return public_user(user)
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return {**public_user(user), **gift_history_for(user.id, db)}
+
+@app.get("/users/{username}/profile")
+def user_profile(username: str, db: Session = Depends(get_db)):
+    normalized = username.strip().lstrip("@").lower()
+    user = db.scalar(select(User).where(User.username == normalized, User.active == True))
+    if not user:
+        raise HTTPException(status_code=404, detail="PeroGram user not found")
+    return {**public_user(user), **gift_history_for(user.id, db)}
 
 def get_admin_auth(db: Session) -> AdminTelegramAuth:
     row = db.get(AdminTelegramAuth, 1)
@@ -334,6 +365,69 @@ def list_public_gifts(db: Session = Depends(get_db)):
     gifts = db.scalars(select(GiftCatalogItem).where(GiftCatalogItem.active == True, GiftCatalogItem.stock > 0).order_by(GiftCatalogItem.id.desc())).all()
     return {"gifts": [public_gift(g) for g in gifts]}
 
+@app.get("/admin/wallet", dependencies=[Depends(require_admin)])
+def get_admin_wallet(db: Session = Depends(get_db)):
+    wallet = db.get(PeroGramAdminWallet, 1)
+    if not wallet:
+        wallet = PeroGramAdminWallet(id=1, stars_balance=0)
+        db.add(wallet)
+        db.commit()
+        db.refresh(wallet)
+    return {"stars_balance": wallet.stars_balance}
+
+@app.post("/admin/wallet/credit", dependencies=[Depends(require_admin)])
+def credit_admin_wallet(body: WalletCreditBody, db: Session = Depends(get_db)):
+    wallet = db.get(PeroGramAdminWallet, 1)
+    if not wallet:
+        wallet = PeroGramAdminWallet(id=1, stars_balance=0)
+        db.add(wallet)
+    wallet.stars_balance += body.amount
+    db.commit()
+    return {"ok": True, "stars_balance": wallet.stars_balance}
+
+@app.post("/gifts/send")
+def send_user_gift(body: GiftSendBody, sender: User = Depends(current_user), db: Session = Depends(get_db)):
+    username = body.username.strip().lstrip("@").lower()
+    recipient = db.scalar(select(User).where(User.username == username, User.active == True))
+    if not recipient:
+        raise HTTPException(status_code=404, detail="PeroGram user not found")
+    if recipient.id == sender.id:
+        raise HTTPException(status_code=400, detail="You cannot send a gift to yourself")
+    gift = db.scalar(select(GiftCatalogItem).where(GiftCatalogItem.gift_key == body.gift_key.strip().lower(), GiftCatalogItem.active == True))
+    if not gift or gift.stock <= 0:
+        raise HTTPException(status_code=404, detail="Gift not found or out of stock")
+    if sender.stars_balance < gift.price_stars:
+        raise HTTPException(status_code=400, detail="Not enough PeroGram Stars")
+    sender.stars_balance -= gift.price_stars
+    gift.stock -= 1
+    received = ReceivedGift(recipient_id=recipient.id, sender_id=sender.id,
+                            gift_name=gift.name, gift_key=gift.gift_key, price_stars=gift.price_stars)
+    db.add(received)
+    db.commit()
+    db.refresh(received)
+    return {"ok": True, "stars_balance": sender.stars_balance,
+            "recipient": recipient.username, "gift": {"id": received.id, "name": received.gift_name, "gift_key": received.gift_key, "price_stars": received.price_stars}}
+
+@app.get("/admin/wallet", dependencies=[Depends(require_admin)])
+def get_admin_wallet(db: Session = Depends(get_db)):
+    wallet = db.get(PeroGramAdminWallet, 1)
+    if not wallet:
+        wallet = PeroGramAdminWallet(id=1, stars_balance=0)
+        db.add(wallet)
+        db.commit()
+        db.refresh(wallet)
+    return {"stars_balance": wallet.stars_balance}
+
+@app.post("/admin/wallet/credit", dependencies=[Depends(require_admin)])
+def credit_admin_wallet(body: WalletCreditBody, db: Session = Depends(get_db)):
+    wallet = db.get(PeroGramAdminWallet, 1)
+    if not wallet:
+        wallet = PeroGramAdminWallet(id=1, stars_balance=0)
+        db.add(wallet)
+    wallet.stars_balance += body.amount
+    db.commit()
+    return {"ok": True, "stars_balance": wallet.stars_balance}
+
 @app.get("/admin/gifts", dependencies=[Depends(require_admin)])
 def list_admin_gifts(db: Session = Depends(get_db)):
     gifts = db.scalars(select(GiftCatalogItem).order_by(GiftCatalogItem.id.desc())).all()
@@ -392,13 +486,19 @@ def send_gift(body: GiftSendBody, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Gift not found or inactive")
     if gift.stock <= 0:
         raise HTTPException(status_code=409, detail="Gift is out of stock")
+    wallet = db.get(PeroGramAdminWallet, 1)
+    if not wallet or wallet.stars_balance < gift.price_stars:
+        raise HTTPException(status_code=400, detail="Not enough Stars in the admin wallet")
+    wallet.stars_balance -= gift.price_stars
     gift.stock -= 1
-    received = ReceivedGift(recipient_id=recipient.id, gift_name=gift.name, gift_key=gift.gift_key)
+    received = ReceivedGift(recipient_id=recipient.id, sender_id=None,
+                            gift_name=gift.name, gift_key=gift.gift_key, price_stars=gift.price_stars)
     db.add(received)
     db.commit()
     db.refresh(received)
     return {"ok": True, "recipient": recipient.username,
-            "gift": {"id": received.id, "name": received.gift_name, "gift_key": received.gift_key}}
+            "wallet_stars_balance": wallet.stars_balance,
+            "gift": {"id": received.id, "name": received.gift_name, "gift_key": received.gift_key, "price_stars": received.price_stars}}
 
 
 @app.get("/admin/users/{user_id}", dependencies=[Depends(require_admin)])
