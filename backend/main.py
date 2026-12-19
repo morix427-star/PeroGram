@@ -518,6 +518,12 @@ async def admin_verify_password(body: dict, db: Session = Depends(get_db)):
     return await finish_admin_telegram_login("", password, db)
 
 
+@app.get("/users/verification")
+def public_user_verification(phone: str = Query(min_length=8, max_length=20, pattern=r"^\\+[1-9][0-9]{7,14}$"), db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.phone == phone, User.active == True))
+    return {"verified": bool(user and user.verified)}
+
+
 @app.get("/gifts")
 def list_public_gifts(db: Session = Depends(get_db)):
     gifts = db.scalars(select(GiftCatalogItem).where(GiftCatalogItem.active == True, GiftCatalogItem.stock > 0).order_by(GiftCatalogItem.id.desc())).all()
