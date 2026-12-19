@@ -225,6 +225,8 @@ def register(body: RegisterBody, db: Session = Depends(get_db)):
         password_salt=salt.hex(),
         password_hash=password_digest(body.password, salt),
         token_hash=hashlib.sha256(token.encode()).hexdigest(),
+        gram_balance=10,
+        stars_balance=1000,
     )
     db.add(user)
     db.commit()
