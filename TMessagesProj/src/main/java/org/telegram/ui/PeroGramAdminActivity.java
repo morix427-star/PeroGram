@@ -34,6 +34,7 @@ public class PeroGramAdminActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
 
     private String adminToken;
+    private volatile boolean adminReady;
     private LinearLayout root;
     private LinearLayout content;
     private TextView status;
@@ -89,13 +90,10 @@ public class PeroGramAdminActivity extends Activity {
     }
 
     private void openAdminForCurrentAccount() {
-        buildPage("Панель администратора PeroGram");
-        addText("Проверяю аккаунт PeroGram…");
+        // Показываем интерфейс сразу; авторизация выполняется в фоне.
+        showDashboard();
+        status.setText("Панель открыта. Подключаю права администратора…");
         long telegramUserId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
-        if (telegramUserId <= 0) {
-            status.setText("Сначала войдите в свой Telegram-аккаунт.");
-            return;
-        }
         JSONObject body = new JSONObject();
         try { body.put("telegram_user_id", telegramUserId); } catch (Exception ignored) {}
         IO.execute(() -> {
@@ -104,7 +102,10 @@ public class PeroGramAdminActivity extends Activity {
                 String token = result.optString("access_token", "");
                 if (token.isEmpty()) throw new IOException("Сервер не выдал токен администратора.");
                 adminToken = token;
-                runOnUiThread(this::showDashboard);
+                adminReady = true;
+                runOnUiThread(() -> status.setText("Панель администратора готова."));
+                loadGifts();
+                loadUsers();
             } catch (Exception e) {
                 showError(e);
             }
@@ -156,12 +157,9 @@ public class PeroGramAdminActivity extends Activity {
         giftsList = new LinearLayout(this);
         giftsList.setOrientation(LinearLayout.VERTICAL);
         content.addView(giftsList, new LinearLayout.LayoutParams(-1, -2));
-        loadGifts();
-
         addSection("Пользователи PeroGram");
         addButton("Обновить список", this::loadUsers);
         usersStartIndex = content.getChildCount();
-        loadUsers();
     }
 
 
@@ -190,6 +188,7 @@ public class PeroGramAdminActivity extends Activity {
     }
 
     private void loadGifts() {
+        if (!adminReady) { status.setText("Подключение прав администратора…"); return; }
         status.setText("Загружаю каталог подарков…");
         IO.execute(() -> {
             try {
@@ -217,6 +216,7 @@ public class PeroGramAdminActivity extends Activity {
     }
 
     private void loadUsers() {
+        if (!adminReady) { status.setText("Подключение прав администратора…"); return; }
         status.setText("Загружаю пользователей PeroGram…");
         IO.execute(() -> {
             try {
@@ -289,6 +289,7 @@ public class PeroGramAdminActivity extends Activity {
     }
 
     private void runRequest(String path, JSONObject body, Success success, String method) {
+        if (!adminReady) { status.setText("Подключение прав администратора…"); return; }
         status.setText("Выполняю запрос…");
         IO.execute(() -> {
             try {
