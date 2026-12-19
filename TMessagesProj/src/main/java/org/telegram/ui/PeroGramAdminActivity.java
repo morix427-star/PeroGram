@@ -343,6 +343,7 @@ public class PeroGramAdminActivity extends Activity {
         });
     }
 
+    // Build fix: keep user-list text formatting valid Java.
     private void loadUsers() {
         if (!adminReady) { status.setText("Подключение прав администратора…"); return; }
         status.setText("Загружаю пользователей PeroGram…");
