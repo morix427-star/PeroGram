@@ -1,5 +1,6 @@
 
 name: Build PeroGram APK
+# Trigger a fresh build from the corrected main branch.
 
 on:
   workflow_dispatch:
