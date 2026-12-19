@@ -41,6 +41,7 @@ class User(Base):
     premium: Mapped[bool] = mapped_column(Boolean, default=False)
     gram_balance: Mapped[int] = mapped_column(Integer, default=0)
     stars_balance: Mapped[int] = mapped_column(Integer, default=0)
+    anonymous_number: Mapped[Optional[str]] = mapped_column(String(16), unique=True, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
@@ -81,6 +82,9 @@ class AdminTelegramAuth(Base):
     authorized: Mapped[bool] = mapped_column(Boolean, default=False)
 
 Base.metadata.create_all(bind=engine)
+if "anonymous_number" not in {column["name"] for column in inspect(engine).get_columns("users")}:
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE users ADD COLUMN anonymous_number VARCHAR(16)"))
 # Upgrade databases created by earlier versions without deleting existing balances.
 if "stars_balance" not in {column["name"] for column in inspect(engine).get_columns("users")}:
     with engine.begin() as connection:
@@ -116,6 +120,10 @@ class AdminUpdateBody(BaseModel):
     premium: Optional[bool] = None
     gram_delta: Optional[int] = Field(default=None, ge=-1000000, le=1000000)
     stars_delta: Optional[int] = Field(default=None, ge=-1000000, le=1000000)
+
+
+class AnonymousNumberBody(BaseModel):
+    number: Optional[str] = Field(default=None, max_length=16)
 
 
 class GiftCreateBody(BaseModel):
@@ -160,6 +168,7 @@ def public_user(user: User):
         "premium": user.premium,
         "gram_balance": user.gram_balance,
         "stars_balance": user.stars_balance,
+        "anonymous_number": user.anonymous_number,
         "active": user.active,
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
@@ -444,6 +453,28 @@ def update_gift(gift_id: int, body: GiftUpdateBody, db: Session = Depends(get_db
 def list_users(limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db)):
     users = db.scalars(select(User).order_by(User.id.desc()).limit(limit)).all()
     return {"users": [public_user(u) for u in users]}
+
+@app.put("/admin/users/by-username/{username}/anonymous-number", dependencies=[Depends(require_admin)])
+def set_anonymous_number(username: str, body: AnonymousNumberBody, db: Session = Depends(get_db)):
+    normalized = username.strip().lstrip("@").lower()
+    user = db.scalar(select(User).where(User.username == normalized))
+    if not user:
+        raise HTTPException(status_code=404, detail="PeroGram user not found")
+    number = (body.number or "").strip()
+    if not number:
+        user.anonymous_number = None
+    else:
+        import re
+        if not re.fullmatch(r"\+888[0-9]{8}", number):
+            raise HTTPException(status_code=422, detail="Use +888 followed by 8 digits")
+        existing = db.scalar(select(User).where(User.anonymous_number == number, User.id != user.id))
+        if existing:
+            raise HTTPException(status_code=409, detail="This anonymous number is already assigned")
+        user.anonymous_number = number
+    db.commit()
+    db.refresh(user)
+    return {"ok": True, "username": user.username, "anonymous_number": user.anonymous_number}
+
 
 @app.patch("/admin/users/by-username/{username}", dependencies=[Depends(require_admin)])
 def update_user_by_username(username: str, body: AdminUpdateBody, db: Session = Depends(get_db)):
