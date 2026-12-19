@@ -48,6 +48,7 @@ public class PeroGramAdminActivity extends Activity {
     private EditText giftPriceInput;
     private EditText giftStockInput;
     private EditText walletCreditInput;
+    private EditText anonymousNumberInput;
     private TextView walletBalanceView;
     private LinearLayout giftsList;
     private int usersStartIndex = -1;
@@ -153,6 +154,12 @@ public class PeroGramAdminActivity extends Activity {
         starsInput = addInput("Количество звёзд для начисления", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
         gramInput = addInput("Количество Gram для начисления", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
 
+        addSection("Анонимные номера +888");
+        addText("Назначай уникальный отображаемый номер пользователю PeroGram. Это виртуальный номер внутри форка, он не меняет номер Telegram.");
+        anonymousNumberInput = addInput("Номер +88812345678", InputType.TYPE_CLASS_PHONE);
+        addButton("Выдать / изменить номер выбранному", this::assignAnonymousNumber);
+        addButton("Снять анонимный номер у выбранного", () -> assignAnonymousNumber(true));
+
         addSection("Premium PeroGram");
         addButton("Выдать Premium всем", () -> bulkAction("premium", true));
         addButton("Выдать Premium выбранному", () -> updateOne("premium", true));
@@ -193,6 +200,27 @@ public class PeroGramAdminActivity extends Activity {
         usersStartIndex = content.getChildCount();
     }
 
+
+    private void assignAnonymousNumber() { assignAnonymousNumber(false); }
+
+    private void assignAnonymousNumber(boolean clear) {
+        String username = userIdInput == null ? "" : userIdInput.getText().toString().trim().replace("@", "");
+        String number = clear ? "" : (anonymousNumberInput == null ? "" : anonymousNumberInput.getText().toString().trim());
+        if (username.isEmpty()) { status.setText("Сначала выбери пользователя PeroGram или укажи @username."); return; }
+        if (!number.isEmpty() && !number.matches("\\+888[0-9]{8}")) {
+            status.setText("Формат: +888 и ещё 8 цифр, например +88812345678.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try { body.put("number", number.isEmpty() ? JSONObject.NULL : number); } catch (Exception ignored) {}
+        runRequest("/admin/users/by-username/" + username + "/anonymous-number", body, result -> {
+            String assigned = result.optString("anonymous_number", "");
+            if (assigned.isEmpty()) assigned = "номер снят";
+            status.setText("Для @" + result.optString("username") + ": " + assigned);
+            if (anonymousNumberInput != null) anonymousNumberInput.setText("");
+            loadUsers();
+        }, "PUT");
+    }
 
     private void creditWallet() {
         int amount = parseAmount(walletCreditInput);
@@ -313,7 +341,8 @@ public class PeroGramAdminActivity extends Activity {
                         if (u == null) continue;
                         final String id = String.valueOf(u.optInt("id"));
                         String line = "#" + id + "  @" + u.optString("username")
-                                + "\nPremium: " + (u.optBoolean("premium") ? "да" : "нет")
+                                + "\nНомер PeroGram: " + (u.optString("anonymous_number", "").isEmpty() ? "не назначен" : u.optString("anonymous_number"))
+                                + "\nPremium:  + (u.optBoolean("premium") ? "да" : "нет")
                                 + "   •   ⭐ " + u.optInt("stars_balance")
                                 + "   •   Gram " + u.optInt("gram_balance");
                         TextView row = new TextView(this);
