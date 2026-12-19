@@ -16,6 +16,7 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.BuildConfig;
+import org.telegram.messenger.UserConfig;
 
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
@@ -52,7 +53,7 @@ public class PeroGramAdminActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        showLogin();
+        openAdminForCurrentAccount();
     }
 
     private void buildPage(String title) {
@@ -82,23 +83,26 @@ public class PeroGramAdminActivity extends Activity {
         setContentView(root);
     }
 
-    private void showLogin() {
-        buildPage("PeroGram — вход администратора");
-        addText("Вход подтверждается через официальный Telegram. Код не отправляется ботом или по SMS.");
-        codeInput = addInput("Код из Telegram", InputType.TYPE_CLASS_NUMBER);
-        addButton("Запросить код", () -> runRequest("/admin/auth/request-code", new JSONObject(), result -> {
-            status.setText("Запрос отправлен. Проверьте Telegram на устройстве с вашим аккаунтом.");
-        }));
-        addButton("Подтвердить код", () -> {
-            JSONObject body = new JSONObject();
-            try { body.put("code", codeInput.getText().toString().trim()); } catch (Exception ignored) {}
-            runRequest("/admin/auth/verify-code", body, this::handleLoginResult);
-        });
-        passwordInput = addInput("Пароль двухэтапной проверки (если запрошен)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        addButton("Подтвердить пароль 2FA", () -> {
-            JSONObject body = new JSONObject();
-            try { body.put("password", passwordInput.getText().toString()); } catch (Exception ignored) {}
-            runRequest("/admin/auth/verify-password", body, this::handleLoginResult);
+    private void openAdminForCurrentAccount() {
+        buildPage("Панель администратора PeroGram");
+        addText("Проверяю аккаунт PeroGram…");
+        long telegramUserId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+        if (telegramUserId <= 0) {
+            status.setText("Сначала войдите в свой Telegram-аккаунт.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try { body.put("telegram_user_id", telegramUserId); } catch (Exception ignored) {}
+        IO.execute(() -> {
+            try {
+                JSONObject result = request("POST", "/admin/auth/device", body, false);
+                String token = result.optString("access_token", "");
+                if (token.isEmpty()) throw new IOException("Сервер не выдал токен администратора.");
+                adminToken = token;
+                runOnUiThread(this::showDashboard);
+            } catch (Exception e) {
+                showError(e);
+            }
         });
     }
 
