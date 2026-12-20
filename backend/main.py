@@ -44,9 +44,19 @@ class User(Base):
     stars_balance: Mapped[int] = mapped_column(Integer, default=0)
     anonymous_number: Mapped[Optional[str]] = mapped_column(String(16), unique=True, nullable=True)
     phone: Mapped[Optional[str]] = mapped_column(String(20), unique=True, index=True, nullable=True)
+    telegram_user_id: Mapped[Optional[int]] = mapped_column(Integer, unique=True, index=True, nullable=True)
     verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class TelegramLinkCode(Base):
+    __tablename__ = "telegram_link_codes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class GiftCatalogItem(Base):
@@ -101,6 +111,11 @@ class AdminTelegramAuth(Base):
     authorized: Mapped[bool] = mapped_column(Boolean, default=False)
 
 Base.metadata.create_all(bind=engine)
+if "telegram_user_id" not in {column["name"] for column in inspect(engine).get_columns("users")}:
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE users ADD COLUMN telegram_user_id INTEGER"))
+with engine.begin() as connection:
+    connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_telegram_user_id ON users (telegram_user_id)"))
 if "phone" not in {column["name"] for column in inspect(engine).get_columns("users")}:
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(20)"))
@@ -355,6 +370,71 @@ def link_existing_account(
     db.refresh(user)
     return {"ok": True, "user": public_user(user), "linked": True}
 
+
+
+class TelegramLinkConfirmBody(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+    telegram_user_id: int = Field(gt=0)
+    telegram_username: Optional[str] = Field(default=None, max_length=64)
+
+
+def require_telegram_bot(authorization: str = Header(default="")):
+    expected = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    scheme, _, supplied = authorization.partition(" ")
+    if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Telegram bot authentication failed")
+    return True
+
+
+@app.post("/auth/telegram/link-code")
+def create_telegram_link_code(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.telegram_user_id:
+        raise HTTPException(status_code=409, detail="A Telegram account is already linked")
+    now = datetime.now(timezone.utc)
+    db.query(TelegramLinkCode).filter(
+        TelegramLinkCode.user_id == user.id,
+        TelegramLinkCode.used_at.is_(None)
+    ).delete(synchronize_session=False)
+    code = f"{secrets.randbelow(1000000):06d}"
+    row = TelegramLinkCode(
+        user_id=user.id,
+        code_hash=hashlib.sha256(code.encode("ascii")).hexdigest(),
+        expires_at=datetime.fromtimestamp(time.time() + 300, timezone.utc),
+    )
+    db.add(row)
+    db.commit()
+    return {"code": code, "expires_in": 300, "bot_username": os.getenv("TELEGRAM_BOT_USERNAME", "peronumber").lstrip("@")}
+
+
+@app.get("/auth/telegram/status")
+def telegram_link_status(user: User = Depends(current_user)):
+    return {"linked": bool(user.telegram_user_id)}
+
+
+@app.post("/internal/telegram/confirm-code")
+def confirm_telegram_link(body: TelegramLinkConfirmBody, _bot=Depends(require_telegram_bot), db: Session = Depends(get_db)):
+    digest = hashlib.sha256(body.code.encode("ascii")).hexdigest()
+    row = db.scalar(select(TelegramLinkCode).where(TelegramLinkCode.code_hash == digest).with_for_update())
+    now = datetime.now(timezone.utc)
+    if not row or row.used_at is not None:
+        raise HTTPException(status_code=400, detail="Code is invalid or already used")
+    expiry = row.expires_at
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    if expiry <= now:
+        raise HTTPException(status_code=400, detail="Code has expired")
+    user = db.get(User, row.user_id)
+    if not user or not user.active:
+        raise HTTPException(status_code=404, detail="PeroGram account is unavailable")
+    if user.telegram_user_id and user.telegram_user_id != body.telegram_user_id:
+        raise HTTPException(status_code=409, detail="This PeroGram account is already linked")
+    other = db.scalar(select(User).where(User.telegram_user_id == body.telegram_user_id))
+    if other and other.id != user.id:
+        raise HTTPException(status_code=409, detail="This Telegram account is already linked to another PeroGram account")
+    user.telegram_user_id = body.telegram_user_id
+    row.used_at = now
+    db.commit()
+    return {"ok": True, "username": user.username}
 
 @app.post("/auth/login")
 def login(body: LoginBody, db: Session = Depends(get_db)):
