@@ -4,17 +4,17 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PeroGram — Админ-панель</title>
 <style>
-:root{color-scheme:dark;font-family:Inter,system-ui,Arial,sans-serif;background:#0b1020;color:#eef2ff}
+:root{color-scheme:light;font-family:Inter,system-ui,Arial,sans-serif;background:#f1f5f8;color:#243746}
 *{box-sizing:border-box}body{margin:0;padding:24px;max-width:1100px;margin:auto}
-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-h1{font-size:26px;margin:8px 0}p{color:#aab4d0}.panel{background:#151d33;border:1px solid #293653;border-radius:16px;padding:18px;margin:18px 0}
-input,button{font:inherit;border-radius:10px;padding:12px;border:1px solid #344565;background:#0e172b;color:#fff}
-input{width:100%;min-width:0}button{cursor:pointer;background:#536dfe;border:0;font-weight:600}button.secondary{background:#293653}button.danger{background:#a83d54}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #e1e9ef;border-radius:18px;padding:18px 22px}
+h1{font-size:26px;margin:8px 0;color:#2481cc}p{color:#718493}.panel{background:#fff;border:1px solid #e1e9ef;border-radius:16px;padding:18px;margin:18px 0;box-shadow:0 3px 14px rgba(34,70,95,.04)}
+input,button{font:inherit;border-radius:11px;padding:12px;border:1px solid #dce6ed;background:#f8fafc;color:#243746}
+input{width:100%;min-width:0}input:focus{outline:2px solid #b8dcf5;border-color:#2481cc}button{cursor:pointer;background:#2481cc;color:#fff;border:0;font-weight:600}button.secondary{background:#e8f2f9;color:#287bb5}button.danger{background:#d94b61;color:#fff}
 .row{display:flex;gap:10px;flex-wrap:wrap}.row input{flex:1}.row button{white-space:nowrap}
-table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #293653;vertical-align:middle}
-.small{font-size:13px;color:#aab4d0}.actions{display:flex;gap:7px;flex-wrap:wrap}.status{padding:5px 9px;border-radius:20px;background:#253b34;color:#9be2bd}.off{background:#492b38;color:#ffb5c5}
-#message{min-height:22px;color:#f6cb83}.hidden{display:none}
-@media(max-width:650px){body{padding:14px}.panel{padding:13px}table,tbody,tr,td{display:block;width:100%}thead{display:none}tr{border-bottom:1px solid #293653;padding:10px 0}td{border:0;padding:5px 0}.actions button{flex:1}}
+table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #e7edf2;vertical-align:middle}th{color:#718493;font-size:13px;font-weight:600}
+.small{font-size:13px;color:#718493}.actions{display:flex;gap:7px;flex-wrap:wrap}.status{padding:5px 9px;border-radius:20px;background:#e4f6ed;color:#27845a}.off{background:#fff0f2;color:#c34a60}
+#message{min-height:22px;color:#287bb5}.hidden{display:none}
+@media(max-width:650px){body{padding:12px}.panel{padding:13px}header{padding:14px}table,tbody,tr,td{display:block;width:100%}thead{display:none}tr{border-bottom:1px solid #e7edf2;padding:10px 0}td{border:0;padding:5px 0}.actions button{flex:1}}
 </style>
 </head>
 <body>
