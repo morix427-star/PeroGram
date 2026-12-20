@@ -87,6 +87,11 @@ class PhonePasswordBody(BaseModel):
     phone: str = Field(min_length=8, max_length=20, pattern=r"^\+[1-9][0-9]{7,14}$")
     password: str = Field(min_length=1, max_length=256)
 
+class LinkExistingAccountBody(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[A-Za-z0-9_]+$")
+    phone: str = Field(min_length=8, max_length=20, pattern=r"^\+[1-9][0-9]{7,14}$")
+    phone_verification_token: str = Field(min_length=20, max_length=512)
+
 class AdminTelegramAuth(Base):
     __tablename__ = "admin_telegram_auth"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -326,6 +331,27 @@ def register(body: RegisterBody, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     return {"user": public_user(user), "access_token": token, "token_type": "bearer"}
+
+@app.post("/auth/link-existing")
+def link_existing_account(body: LinkExistingAccountBody, db: Session = Depends(get_db)):
+    """Attach a separately verified phone to an existing PeroGram account without creating or crediting an account."""
+    username = body.username.strip().lower()
+    verified_phone = read_phone_proof(body.phone_verification_token)
+    if verified_phone != body.phone:
+        raise HTTPException(status_code=400, detail="Verified phone does not match the submitted phone")
+    user = db.scalar(select(User).where(User.username == username, User.active == True))
+    if not user:
+        raise HTTPException(status_code=404, detail="Existing PeroGram account not found")
+    phone_owner = db.scalar(select(User).where(User.phone == verified_phone))
+    if phone_owner and phone_owner.id != user.id:
+        raise HTTPException(status_code=409, detail="This phone number is already linked to another PeroGram account")
+    if user.phone and user.phone != verified_phone:
+        raise HTTPException(status_code=409, detail="This PeroGram account already has another verified phone")
+    user.phone = verified_phone
+    db.commit()
+    db.refresh(user)
+    return {"ok": True, "user": public_user(user), "linked": True}
+
 
 @app.post("/auth/login")
 def login(body: LoginBody, db: Session = Depends(get_db)):
