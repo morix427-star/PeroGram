@@ -3,6 +3,7 @@ package org.telegram.ui;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -161,18 +162,21 @@ public class PeroGramAccountActivity extends BaseFragment {
         ScrollView scroll = new ScrollView(context);
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(18), AndroidUtilities.dp(20), AndroidUtilities.dp(24));
+        layout.setPadding(AndroidUtilities.dp(18), AndroidUtilities.dp(20), AndroidUtilities.dp(18), AndroidUtilities.dp(28));
+        layout.setBackgroundColor(Color.rgb(244, 247, 250));
         scroll.addView(layout, new ScrollView.LayoutParams(-1, -2));
 
         TextView title = new TextView(context);
         title.setText("Аккаунт PeroGram");
-        title.setTextSize(22);
-        title.setTextColor(Color.BLACK);
+        title.setTextSize(24);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTextColor(Color.rgb(32, 54, 74));
         layout.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         TextView info = new TextView(context);
         info.setText("Создай отдельный аккаунт PeroGram или войди в существующий. Для регистрации код подтверждения придёт от Telegram. Пароль Telegram здесь не вводи.");
         info.setTextSize(14);
+        info.setTextColor(Color.rgb(102, 119, 136));
         info.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(12));
         layout.addView(info, new LinearLayout.LayoutParams(-1, -2));
 
@@ -189,7 +193,7 @@ public class PeroGramAccountActivity extends BaseFragment {
 
         statusView = new TextView(context);
         statusView.setTextSize(14);
-        statusView.setTextColor(Color.DKGRAY);
+        statusView.setTextColor(Color.rgb(44, 65, 83));
         statusView.setPadding(0, AndroidUtilities.dp(16), 0, 0);
         layout.addView(statusView, new LinearLayout.LayoutParams(-1, -2));
         boolean signedIn = !prefs().getString("access_token", "").isEmpty();
@@ -203,7 +207,15 @@ public class PeroGramAccountActivity extends BaseFragment {
         EditText edit = new EditText(context);
         edit.setSingleLine(true);
         edit.setTextSize(16);
+        edit.setTextColor(Color.rgb(35, 55, 75));
+        edit.setHintTextColor(Color.rgb(139, 154, 168));
         edit.setHint(hint);
+        GradientDrawable fieldBg = new GradientDrawable();
+        fieldBg.setColor(Color.WHITE);
+        fieldBg.setCornerRadius(AndroidUtilities.dp(12));
+        fieldBg.setStroke(AndroidUtilities.dp(1), Color.rgb(222, 231, 238));
+        edit.setBackground(fieldBg);
+        edit.setPadding(AndroidUtilities.dp(14), 0, AndroidUtilities.dp(14), 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, AndroidUtilities.dp(52));
         lp.bottomMargin = AndroidUtilities.dp(6);
         parent.addView(edit, lp);
@@ -213,6 +225,15 @@ public class PeroGramAccountActivity extends BaseFragment {
     private Button addButton(Context context, LinearLayout parent, String label, View.OnClickListener click) {
         Button button = new Button(context);
         button.setText(label);
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(14);
+        button.setAllCaps(false);
+        button.setTypeface(null, android.graphics.Typeface.BOLD);
+        GradientDrawable buttonBg = new GradientDrawable();
+        buttonBg.setColor(Color.rgb(36, 129, 204));
+        buttonBg.setCornerRadius(AndroidUtilities.dp(12));
+        button.setBackground(buttonBg);
+        button.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(5), AndroidUtilities.dp(12), AndroidUtilities.dp(5));
         button.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = AndroidUtilities.dp(4);
