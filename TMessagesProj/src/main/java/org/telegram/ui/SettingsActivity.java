@@ -1165,6 +1165,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         items.add(SettingCell.Factory.of(900, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.msg_settings_solar, getString(R.string.NimarkoGramSettings)));
+        items.add(SettingCell.Factory.of(901, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_account, "Аккаунт PeroGram"));
         items.add(UItem.asShadow(null));
 
         final boolean walletAvailable = getMessagesController().config.walletAvailable.get();
@@ -1350,6 +1351,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         switch (item.id) {
             case 900:
                 presentFragment(new app.nimarkogram.messenger.preferences.MainPreferencesActivity());
+                return;
+            case 901:
+                presentFragment(new PeroGramAccountActivity());
                 return;
             case 1:
                 presentSettingFragment(new UserInfoActivity());
