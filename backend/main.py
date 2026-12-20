@@ -333,15 +333,18 @@ def register(body: RegisterBody, db: Session = Depends(get_db)):
     return {"user": public_user(user), "access_token": token, "token_type": "bearer"}
 
 @app.post("/auth/link-existing")
-def link_existing_account(body: LinkExistingAccountBody, db: Session = Depends(get_db)):
-    """Attach a separately verified phone to an existing PeroGram account without creating or crediting an account."""
+def link_existing_account(
+    body: LinkExistingAccountBody,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Attach a separately verified phone to the authenticated PeroGram account."""
     username = body.username.strip().lower()
+    if username != user.username.lower():
+        raise HTTPException(status_code=403, detail="You can only link a phone to the account you are signed in to")
     verified_phone = read_phone_proof(body.phone_verification_token)
     if verified_phone != body.phone:
         raise HTTPException(status_code=400, detail="Verified phone does not match the submitted phone")
-    user = db.scalar(select(User).where(User.username == username, User.active == True))
-    if not user:
-        raise HTTPException(status_code=404, detail="Existing PeroGram account not found")
     phone_owner = db.scalar(select(User).where(User.phone == verified_phone))
     if phone_owner and phone_owner.id != user.id:
         raise HTTPException(status_code=409, detail="This phone number is already linked to another PeroGram account")
