@@ -137,7 +137,7 @@ public class PeroGramAccountActivity extends BaseFragment {
         String token = result.optString("access_token", "");
         if (token.isEmpty()) { status("API не вернул токен авторизации."); return; }
         prefs().edit().putString("access_token", token)
-                .putString("username", usernameInput.getText().toString().trim()).apply();
+                .apply();
         status("Аккаунт PeroGram подключён. Теперь можно привязать Telegram.");
         AndroidUtilities.runOnUIThread(() -> { if (linkButton != null) linkButton.setEnabled(true); });
     }
