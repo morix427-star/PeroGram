@@ -149,6 +149,7 @@ def get_db():
 
 PHONE_PENDING = {}
 PHONE_RATE_LIMIT = {}
+TELEGRAM_LINK_ATTEMPTS = {}
 
 def issue_phone_proof(phone: str) -> str:
     secret = os.getenv("ADMIN_API_KEY", "")
@@ -413,6 +414,12 @@ def telegram_link_status(user: User = Depends(current_user)):
 
 @app.post("/internal/telegram/confirm-code")
 def confirm_telegram_link(body: TelegramLinkConfirmBody, _bot=Depends(require_telegram_bot), db: Session = Depends(get_db)):
+    now_ts = time.time()
+    attempts = [stamp for stamp in TELEGRAM_LINK_ATTEMPTS.get(body.telegram_user_id, []) if now_ts - stamp < 600]
+    if len(attempts) >= 5:
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again in ten minutes")
+    attempts.append(now_ts)
+    TELEGRAM_LINK_ATTEMPTS[body.telegram_user_id] = attempts
     digest = hashlib.sha256(body.code.encode("ascii")).hexdigest()
     row = db.scalar(select(TelegramLinkCode).where(TelegramLinkCode.code_hash == digest).with_for_update())
     now = datetime.now(timezone.utc)
@@ -433,6 +440,7 @@ def confirm_telegram_link(body: TelegramLinkConfirmBody, _bot=Depends(require_te
         raise HTTPException(status_code=409, detail="This Telegram account is already linked to another PeroGram account")
     user.telegram_user_id = body.telegram_user_id
     row.used_at = now
+    TELEGRAM_LINK_ATTEMPTS.pop(body.telegram_user_id, None)
     db.commit()
     return {"ok": True, "username": user.username}
 
